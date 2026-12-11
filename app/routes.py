@@ -1078,6 +1078,17 @@ def library():
     filter_country = request.args.get('filter_country') or None
     if filter_country is not None:
         records = records.filter(Title.origin_countries.any_() == filter_country)
+    year_expr = cast(db.extract('year', Record.date), Integer)
+    filter_year = request.args.get('filter_year', type=int)
+    if filter_year is not None:
+        records = records.filter(year_expr == filter_year, Record.include_in_recent == True)
+
+    # LIST THE YEARS OF THE USER'S DATED RECORDS
+    years = db.session \
+        .query(year_expr) \
+        .filter(Record.user_id == current_user.id, Record.include_in_recent == True) \
+        .distinct() \
+        .order_by(year_expr.desc())
 
     # LIST THE USER'S 20 MOST WATCHED COUNTRIES (THE PAGE NAMES AND SORTS THEM)
     countries = db.session \
@@ -1123,6 +1134,8 @@ def library():
         'genres': Tmdb.GENRES,
         'filter_country': filter_country,
         'countries': [country for country, in top_countries],
+        'filter_year': filter_year,
+        'years': [year for year, in years],
         'show_more_button': show_more_button,
     }
     return render_template('library.html', payload=payload, metadata=metadata)
