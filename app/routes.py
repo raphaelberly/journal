@@ -515,8 +515,8 @@ def retrospective():
         .filter(year_expr.in_([previous_year, year_applicable])) \
         .group_by(Record.date) \
         .all()
-    # Pair each grade with the IMDb rating of its movie, for the scatter plot
-    ratings = db.session.query(Title.imdb_rating, Record.grade) \
+    # Pair each grade with the IMDb rating of its movie, for the scatter plot, which names the furthest ones
+    ratings = db.session.query(title_expr, Title.imdb_rating, Record.grade) \
         .select_from(Record).join(Title) \
         .filter(Record.user_id == current_user.id) \
         .filter(Record.include_in_recent == True) \

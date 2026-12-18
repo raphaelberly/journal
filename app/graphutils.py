@@ -2,6 +2,7 @@ import math
 import os
 from contextlib import suppress
 from datetime import date, timedelta
+from html import escape
 from typing import Dict, List, Optional
 
 # Chart geometry, kept from the previous plotly rendering: a 700x500 canvas whose bars
@@ -19,6 +20,7 @@ EMPTY_COLOUR = '#efefef'
 PREVIOUS_COLOUR = '#bbbbbb'
 FONT_FAMILY = 'Trebuchet MS, Helvetica, sans-serif'
 FONT_SIZE = 22
+LABEL_SIZE = 17
 
 
 def cleanup_distribution_plots(path_starts_with: str):
@@ -165,8 +167,8 @@ def plot_calendar(daily_counts: Dict[date, int], year: int, end: date, path: str
 def plot_scatter(ratings: List[tuple], path: str) -> None:
     # Each movie is a dot: its IMDb rating across, spanning the ratings seen, and the user's grade up, from 0 to 10
     left, right = 50, WIDTH - 20
-    lowest = math.floor(min(float(rating) for rating, _ in ratings))
-    highest = max(math.ceil(max(float(rating) for rating, _ in ratings)), lowest + 1)
+    lowest = math.floor(min(float(rating) for _, rating, _ in ratings))
+    highest = max(math.ceil(max(float(rating) for _, rating, _ in ratings)), lowest + 1)
     def x(rating: float) -> float:
         return left + (float(rating) - lowest) / (highest - lowest) * (right - left)
     def y(grade: float) -> float:
@@ -188,9 +190,24 @@ def plot_scatter(ratings: List[tuple], path: str) -> None:
     parts.append(f'<text x="{left + 10}" y="{TOP_PADDING - 10}">your grade</text>')
     parts.append(f'<text x="{right}" y="{BASELINE_Y - 14}" text-anchor="end">IMDb rating</text>')
     # Draw the dots translucent, so that several movies at the same spot show darker
-    for rating, grade in ratings:
+    for _, rating, grade in ratings:
         parts.append(f'<circle cx="{x(rating):.1f}" cy="{y(grade):.1f}" r="10" fill="{THEME_COLOUR}" '
                      f'fill-opacity="0.45"/>')
+    # Name the 2 movies furthest from the centre of the dots, as drawn, and draw their dots solid
+    centre = (sum(x(rating) for _, rating, _ in ratings) / len(ratings),
+              sum(y(grade) for _, _, grade in ratings) / len(ratings))
+    outliers = sorted(ratings, key=lambda movie: math.dist((x(movie[1]), y(movie[2])), centre))[-2:]
+    for title, rating, grade in outliers:
+        if len(title) > 22:
+            title = title[:21].rsplit(' ', 1)[0] + '…'
+        # Write the name in the gap above the dot (below it near the top), running towards the middle of the chart,
+        # outlined in white to stay readable over other dots
+        anchor, shift = ('start', -8) if x(rating) < (left + right) / 2 else ('end', 8)
+        top = y(grade) + 29 if float(grade) > 9 else y(grade) - 15
+        parts.append(f'<circle cx="{x(rating):.1f}" cy="{y(grade):.1f}" r="10" fill="{THEME_COLOUR}"/>')
+        parts.append(f'<text x="{x(rating) + shift:.1f}" y="{top:.1f}" font-size="{LABEL_SIZE}" '
+                     f'text-anchor="{anchor}" stroke="white" stroke-width="4" paint-order="stroke">'
+                     f'{escape(title)}</text>')
     parts += ['</g>', '</svg>']
     with open(path, 'w') as f:
         f.write(''.join(parts))
