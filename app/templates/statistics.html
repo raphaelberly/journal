@@ -15,21 +15,69 @@
 {% endwith %}
 {% include 'base/alert.html' %}
 
+{% set precisions = {'viewing activity': 0, 'average grade': 1, 'imdb correlation': 2} %}
+{% set labels = {'average grade': 'average grade', 'imdb correlation': 'correlation with IMDb'} %}
+
+{# Format a KPI with its precision, a correlation without its leading zero (.68), a delta with its sign #}
+{% macro format_kpi(metric, value, sign='') -%}
+    {% set text = ('%' ~ sign ~ '.' ~ precisions[metric] ~ 'f')|format(value) %}
+    {{- text|replace('0.', '.', 1) if metric == 'imdb correlation' else text -}}
+{%- endmacro %}
+
+{# Show how a KPI moved since the previous year: green when up, red when down, gray when unchanged #}
+{% macro evolution(metric, since) %}
+    {% set current, previous = payload.activity.year['values'][metric], payload.previous_activity[metric] %}
+    {% if previous is not none %}
+        {% set delta = (current - previous)|round(precisions[metric]) %}
+        <br/><span class="evolution {{ 'up' if delta > 0 else 'down' if delta < 0 else 'flat' }}">
+            {{ format_kpi(metric, delta, '+') if delta else 'unchanged' }} vs {{ since }}
+        </span>
+    {% endif %}
+{% endmacro %}
+
 <div class="statistics">
 
 <center><table>
 
     <tr class="top-type">
         <td class="icon"><img src="/static/images/statistics/television.png"></td>
-        <td>Viewing activity</td>
-    {% for timespan in ['month', 'year', 'overall'] %}
+        <td>This year</td>
+    </tr>
     <tr>
-        <td class="big-number">
-            {{ payload.activity[timespan]['values']['viewing activity']|round(1) }}
-        </td>
+        <td class="big-number">{{ payload.activity.year['values']['viewing activity'] }}</td>
         <td>
-            <b>{{ payload.activity[timespan].desc }}</b><br/>
-            {{ format_timespan(payload.activity[timespan]['values']['time spent']) }}
+            <b>movies watched</b><br/>
+            {{ format_timespan(payload.activity.year['values']['time spent']) }}
+            {{ evolution('viewing activity', 'this time last year') }}
+        </td>
+    </tr>
+    {% for metric, label in labels.items() if payload.activity.year['values'][metric] is not none %}
+    <tr>
+        <td class="big-number">{{ format_kpi(metric, payload.activity.year['values'][metric]) }}</td>
+        <td><b>{{ label }}</b>{{ evolution(metric, 'last year') }}</td>
+    </tr>
+    {% endfor %}
+
+    <tr class="top-type">
+        <td class="icon"><img src="/static/images/statistics/stopwatch.png"></td>
+        <td>All time</td>
+    </tr>
+    <tr>
+        <td class="big-number">{{ payload.activity.overall['values']['viewing activity'] }}</td>
+        <td>
+            <b>movies watched</b><br/>
+            {{ format_timespan(payload.activity.overall['values']['time spent']) }}<br/>
+            {{ payload.activity.overall.desc }}
+        </td>
+    </tr>
+    {% for metric, label in labels.items() if payload.activity.overall['values'][metric] is not none %}
+    <tr>
+        <td class="big-number">{{ format_kpi(metric, payload.activity.overall['values'][metric]) }}</td>
+        <td>
+            <b>{{ label }}</b>
+            {% for extreme, (year, value) in payload.extremes.get(metric, {}).items() %}
+            <br/>{{ extreme }} in {{ year }} ({{ format_kpi(metric, value) }})
+            {% endfor %}
         </td>
     </tr>
     {% endfor %}

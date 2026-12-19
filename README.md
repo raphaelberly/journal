@@ -90,8 +90,9 @@ to. Grading a movie from here removes it from the watchlist automatically.
 
 ### Statistics
 
-How much you watched this month, this year and since the beginning, your best and worst
-movies of the year, and the directors, actors, actresses and genres you rate highest — the
+How much you watched this year and since the beginning, with your average grade and how
+closely it follows IMDb's: this year against the previous one, all time with your highest and
+lowest years. Then your best and worst movies of the year, and the directors, actors, actresses and genres you rate highest — the
 last one being genuinely useful, since it surfaces people you like without knowing it.
 
 <div align="center"><img src="img/statistics_page.png" width="225px"/></div>

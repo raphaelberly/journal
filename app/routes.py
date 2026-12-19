@@ -45,6 +45,8 @@ MAX_RECOS = 50
 INVITE_MAX_AGE = 7 * 24 * 60 * 60
 # Fewest posters the Retrospective shows as a grid: below that, a few big posters do not make a mosaic
 MIN_POSTERS = 12
+# Fewest movies a year needs to be the highest or lowest of Statistics, below that its averages mean little
+MIN_YEAR_MOVIES = 10
 invite_serializer = URLSafeTimedSerializer(app.secret_key, salt='invite')
 
 title_collector = TitleCollector()
@@ -343,27 +345,44 @@ def generate_dist_images(grade_dist: dict, decade_dist: dict, country_dist: Opti
 def statistics():
 
     activity = {}
-    activity_metrics = ['viewing activity', 'time spent']
-    agg = db.session.query(func.coalesce(func.count(Title.title), 0), func.coalesce(func.sum(Title.runtime), 0),) \
+    activity_metrics = ['viewing activity', 'time spent', 'average grade', 'imdb correlation']
+    agg = db.session.query(func.coalesce(func.count(Title.title), 0), func.coalesce(func.sum(Title.runtime), 0),
+                           func.avg(Record.grade), func.corr(Record.grade, Title.imdb_rating)) \
         .select_from(Record).join(Title) \
         .filter(Record.user_id == current_user.id)
-    # This month
-    this_month = agg \
-        .filter(db.extract('year', Record.date) == db.extract('year', date.today())) \
-        .filter(db.extract('month', Record.date) == db.extract('month', date.today())) \
-        .filter(Record.include_in_recent == True) \
-        .first()
-    activity.update({'month': {'values': dict(zip(activity_metrics, this_month)), 'desc': 'this month'}})
     # This year
     this_year = agg \
         .filter(db.extract('year', Record.date) == db.extract('year', date.today())) \
         .filter(Record.include_in_recent == True) \
         .first()
     activity.update({'year': {'values': dict(zip(activity_metrics, this_year)), 'desc': 'this year'}})
+    # Previous year, the count only up to the same day so that it compares with this year's
+    year_expr = cast(db.extract('year', Record.date), Integer)
+    previous_year = agg \
+        .filter(year_expr == date.today().year - 1) \
+        .filter(Record.include_in_recent == True)
+    previous_activity = dict(zip(activity_metrics, previous_year.first()))
+    previous_activity['viewing activity'] = previous_year \
+        .filter(db.extract('doy', Record.date) <= db.extract('doy', date.today())) \
+        .first()[0]
     # Overall
     start_date = db.session.query(func.min(Record.date)).filter(Record.user_id == current_user.id).scalar()
     overall_desc = f'since {start_date.strftime("%B, %Y")}' if start_date else 'overall'  # crashes if there's no "if"
     activity.update({'overall': {'values': dict(zip(activity_metrics, agg.first())), 'desc': overall_desc}})
+    # Find the years of highest and lowest average grade and IMDb correlation, among those with enough movies
+    yearly = db.session.query(year_expr, func.avg(Record.grade), func.corr(Record.grade, Title.imdb_rating)) \
+        .select_from(Record).join(Title) \
+        .filter(Record.user_id == current_user.id) \
+        .filter(Record.include_in_recent == True) \
+        .group_by(year_expr) \
+        .having(func.count() >= MIN_YEAR_MOVIES) \
+        .all()
+    extremes = {}
+    for i, metric in enumerate(['average grade', 'imdb correlation'], 1):
+        values = [(row[0], row[i]) for row in yearly if row[i] is not None]
+        if len(values) > 1:
+            extremes[metric] = {'highest': max(values, key=lambda value: value[1]),
+                                'lowest': min(values, key=lambda value: value[1])}
 
     # Year applicable = this year if today > January 31st, else last year
     year_applicable = (date.today() - timedelta(days=31)).year
@@ -432,7 +451,8 @@ def statistics():
 
     payload = {
         'activity': activity,
-        'activity_metrics': activity_metrics,
+        'previous_activity': previous_activity,
+        'extremes': extremes,
         'tops': tops,
         'movies': movies,
         'year_applicable': year_applicable,
